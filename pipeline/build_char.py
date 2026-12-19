@@ -2,6 +2,7 @@
 Outputs char.npz (for python kinematics/collision) and web files (char.json + char.bin)."""
 import json, gzip, os, sys, struct
 import numpy as np
+from scipy.interpolate import CubicSpline
 
 D = os.environ.get('MPFB_DATA') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mpfb2/src/mpfb/data')
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out')
@@ -320,43 +321,134 @@ np.savez(f'{OUT}/char.npz', P=Pm, N=N, tris=tris, W=Wm, idx4=idx4, w4=w4, head=h
 json.dump({'bones': KEEP, 'muscles': MUS}, open(f'{OUT}/char_names.json', 'w'))
 
 # ---------- hair: messy middle part, built from tapered tufts that follow the scalp ----------
-rng = np.random.default_rng(7); LL_BZ = float(os.environ.get('LL_BZ', 1.6445)); LL_MZ = float(os.environ.get('LL_MZ', 1.5660))
-HV = Pm[(Wm[:, BI['head']] > 0.5) & ~iseye]; HC = np.array([0.058, 0.0, 1.645]); HD = HV-HC; HR = np.linalg.norm(HD, axis=1); HD = HD/HR[:, None]
-def sdir(th, ph): th = np.radians(th); ph = np.radians(ph); return np.array([np.sin(th)*np.cos(ph), np.sin(th)*np.sin(ph), np.cos(th)])   # th from straight up, ph 0 = front, 90 = left
-def scalp(d):
-    c = HD @ d; m = c > np.cos(np.radians(11)); return HR[m].max() if m.any() else HR[np.argmax(c)]
-def hairline(ph):                    # how far down from the top the hair reaches, by direction
-    c = np.cos(np.radians(ph)); return 61+26*(1-c)/2*2*(c > 0)+(26+15*(-c))*(c <= 0) if False else (62+44*(1-c) if c > 0 else 106+22*(-c))
-hv = []; hf = []
-# One shell split into locks that all run out from the crown. Each lock bulges in the middle and meets its neighbour
-# in a groove, which the ink pass draws as a strand line. Each lock ends in a point, so the hem is jagged.
-def slerp(d0, d1, t):
-    om = np.arccos(np.clip(d0 @ d1, -1, 1)); return d0 if om < 1e-6 else (np.sin((1-t)*om)*d0+np.sin(t*om)*d1)/np.sin(om)
-def root(ph):                         # every lock starts on the part, a line over the top of the head
-    c = np.cos(np.radians(ph)); return sdir(44*c, 0) if c > 0 else sdir(-26*c, 180)
-def tipdir(ph, L, sg):                    # at the front the tips swing out to the sides, so the forehead stays open
-    w_ = (ph+180) % 360-180; a = abs(w_) if abs(w_) > 90 else max(sg*w_, 0); return sdir(L, sg*(38+a*(180-38)/180))
-NT, NU = 16, 11
-for layer in range(3):
-    for half in (0, 180):
-        bounds = [0.0]
-        while bounds[-1] < 180-14: bounds.append(bounds[-1]+rng.uniform(*[(8, 13), (6, 10), (4, 8)][layer])*(0.5 if bounds[-1] < 45 else 1))   # finer strands at the fringe
-        bounds[-1] = 180.0
-        for k in range(len(bounds)-1):
-            p0, p1 = half+bounds[k], half+bounds[k+1]; pc = (p0+p1)/2; c = np.cos(np.radians(pc)); front = max(c, 0)**1.2
-            Lc = (hairline(26+abs((pc+180) % 360-180)*154/180)+36*front-3*max(-c, 0)+rng.uniform(-4, 6))*(1-[0, 0.16, 0.34][layer]*rng.uniform(0.5, 1.3)*(1-0.5*front)); spike = 9+6*front+rng.uniform(-3, 5); nar = [0.45, 0.88, 0.94][layer]
-            vol = 0.024+0.008*front+0.007*layer+rng.uniform(-0.003, 0.004); flick = 0.012+0.008*front+rng.uniform(0, 0.014)+0.004*layer; tw = rng.uniform(-9, 9)*(1+0.6*layer); skew = rng.uniform(-0.5, 0.5)
-            base = len(hv)
-            for j in range(NU):
-                u = -1+2*j/(NU-1); bulge = np.sqrt(max(1-u*u, 0)); ph = p0+(p1-p0)*(u+1)/2; L = Lc-spike*(abs(u-skew)/(1+abs(skew)))**1.7-(34 if layer == 0 else 16)*max(0, 1-abs((ph+180) % 360-180)/34)
-                d0 = root(ph); sd = 1 if half == 0 else -1; d1 = tipdir(ph+tw, L, sd); d1c = tipdir(p0+(p1-p0)*(skew+1)/2+tw, L, sd)
-                for i in range(NT+1):
-                    t = i/NT; g = np.clip((t-0.10)/0.35, 0, 1); d = slerp(d0, slerp(d1, d1c, nar*t**2.2), t); d = d/np.linalg.norm(d)   # the lock narrows to a point
-                    lift = (0.007+vol*np.sin(np.pi*min(t*1.1, 1))**0.8)*(1-g+g*(0.40+0.60*bulge))+flick*t**3*bulge+0.0045*layer
-                    hv.append(HC+d*(scalp(d)+0.004+lift))
-            for j in range(NU-1):
-                for i in range(NT):
-                    a0 = base+j*(NT+1)+i; b0 = a0+NT+1; hf.extend([[a0, a0+1, b0+1], [a0, b0+1, b0]])
+rng = np.random.default_rng(7)
+strokes = np.random.default_rng(18)
+LL_BZ = float(os.environ.get('LL_BZ', 1.6445)); LL_MZ = float(os.environ.get('LL_MZ', 1.5660))
+HV = Pm[(Wm[:, BI['head']] > 0.5) & ~iseye]; HC = np.array([0.058, 0.0, 1.645])
+# Hair guides in mm relative to HC. Each row follows one wave from part to tip.
+# Interpolate between guides around the head, then reflect across the part.
+hv, hf, shine = [], [], []
+def add_grid(points, side):
+    rows, cols, _ = points.shape
+    base = len(hv)
+    hv.extend(HC + points.reshape(-1, 3) * [0.001, side * 0.001, 0.001])
+    for i in range(rows-1):
+        for j in range(cols):
+            a = base + i*cols+j
+            b = base + i*cols+(j+1)%cols
+            hf.extend([[a, b, a+cols], [b, b+cols, a+cols]] if side < 0 else
+                      [[a, a+cols, b], [b, a+cols, b+cols]])
+
+# A close underlayer keeps the scalp covered between separated locks.
+phi = np.arange(64)*np.pi/32
+edge = np.interp(np.abs(phi-np.pi), [0, 1.1, 1.8, 2.45, np.pi], [128, 114, 91, 60, 52])
+theta = np.linspace(.001, 1, 15)[:, None]*np.radians(edge)
+add_grid(np.stack([108*np.sin(theta)*np.cos(phi), 82*np.sin(theta)*np.sin(phi),
+                   98*np.cos(theta)], axis=-1), 1)
+
+guides = np.array([
+    [(68,3,64),(91,22,81),(107,48,62),(115,51,30),(114,50,4),(106,59,-26)],
+    [(56,3,78),(85,29,97),(100,58,70),(101,66,29),(92,60,-7),(82,70,-40)],
+    [(40,3,87),(64,37,110),(77,74,84),(70,92,43),(59,85,4),(39,100,-26)],
+    [(17,3,91),(32,43,112),(39,82,85),(27,100,35),(19,93,-7),(2,104,-48)],
+    [(-9,3,91),(-5,42,108),(-8,83,78),(-18,96,27),(-26,85,-14),(-33,94,-48)],
+    [(-28,3,83),(-41,37,102),(-51,70,66),(-59,80,18),(-55,73,-38),(-66,82,-70)],
+    [(-42,3,77),(-65,33,90),(-83,52,55),(-91,58,3),(-84,55,-43),(-94,64,-81)],
+    [(-49,3,73),(-79,19,80),(-103,28,43),(-110,31,-4),(-100,26,-50),(-113,33,-83)],
+    [(-54,3,71),(-82,3,77),(-109,4,42),(-115,4,-5),(-104,4,-48),(-118,5,-85)]
+], dtype=float)
+
+def lock(path, width, side):
+    # Sweep a flattened oval along the spline. Bend the ends before tapering
+    # them so the silhouette reads as individual wisps even in profile.
+    t = np.linspace(0, 1, 25)
+    curve = CubicSpline(np.linspace(0, 1, len(path)), path)
+    p, tangent = curve(t), curve(t, 1)
+    def unit(v):
+        return v/np.linalg.norm(v, axis=1, keepdims=True)
+    across = unit(np.cross(tangent, p))
+    normal = unit(np.cross(across, tangent))
+    radius = width*np.interp(t, [0,.16,.46,.67,.85,1], [.65,1,1,.78,.42,.006])
+    angle = np.arange(10)*np.pi/5 + np.pi/10
+    section = (across[:, None]*np.cos(angle)[:, None] +
+               normal[:, None]*np.sin(angle)[:, None]*.62)
+    mesh = p[:, None] + radius[:, None, None]*section
+    mesh[:, :, 1] = np.maximum(mesh[:, :, 1], 0)
+    # Ease the back of the hair inwards for clearance on the flat bench.
+    rear = np.maximum(-mesh[:, :, 0]-110, 0)
+    mesh[:, :, 0] += rear**2/(rear+16)
+    # A narrow broken highlight follows the crest of selected locks.
+    if width > 4 and strokes.random() < .87:
+        start = len(hv) + 2
+        fade = np.sin(np.pi*np.clip((t-strokes.uniform(.03,.38))/strokes.uniform(.42,.72), 0, 1))
+        shine.append((start, fade**.35))
+    add_grid(mesh, side)
+
+for side in (1, -1):
+    for layer, count in enumerate([23, 17, 15]):
+        for u in np.linspace(0, 8, count):
+            k = min(int(u), 7)
+            path = guides[k] + (guides[k+1]-guides[k])*(u-k)
+            path[1:] += rng.normal(size=(5,3))*[3, 3, 4]
+            path[-1, 2] += rng.uniform(-8, 8)
+            if layer:
+                path[1:4] *= 1.08
+                path[1:3, 2] += 8*np.sin(4*u+side)
+                # Vary the crest and fold each wave back at the temple.
+                path[1:4, 1] += np.array([-7, 8, -4])*np.sin(u*2+side)
+                path[1:4, 0] += np.array([4, 13, -8])*np.cos(u*3+side)
+                # Sweep the upper waves back over the ears.
+                wave = np.sin(np.pi*u/8)
+                path[2:, 0] -= wave*np.array([7, 24, 17, 12])
+                path[4:] = path[3:5] + [[-4,-5,-14],[-23,11,-1]]
+                path[-1, 2] += rng.uniform(-30, 18)
+                path[-2, 1] += wave*rng.uniform(-8, 5)
+                flick = max(0, 1-abs(u-3)/2)
+                path[-1, 1:] += flick*np.array([24, 10])
+                path[2:5, 0] += wave*np.array([15, -6, 3])
+            width = rng.uniform(*[(15,20),(7,13),(1.5,4)][layer])
+            lock(path, width, side)
+
+    # Broad S bends through the outer curtains with fine trailing strands.
+    for n in range(5):
+        sweep = np.array([(36, 1, 84), (71, 28, 105), (92, 57, 83),
+                          (103, 68, 51), (91, 82, 26), (65, 105, 21),
+                          (45, 115, 34)], float)
+        sweep[:, 0] -= n*10
+        sweep[1:, 2] += (side*4-n*6)*np.linspace(.2, 1, 6)
+        sweep[1:5, 1] += n*4
+        for width in [12, 6, 2]:
+            lock(sweep + strokes.normal(size=sweep.shape)*4, width, side)
+
+    # Shorter flyaways turn out at the temples and nape.
+    for x, y, z in [(67,82,38),(40,96,27),(15,98,11),(-19,94,-8),(-53,78,-32)]:
+        for dz in (0, 7, 12):
+            tip = [(x+14,y-17,z+46),(x,y,z),(x-12,y+6,z-23),
+                   (x-27,y+17,z-30),(x-41,y+24,z-29+dz*.65)]
+            lock(np.array(tip)+strokes.normal(size=(5,3))*3, 6-dz*.36, side)
+    # Loose curtains fall to the outside of the eyes. The two halves differ
+    # slightly in length and bend so the part stays soft and irregular.
+    fringe = np.array([(69,2,66),(96,18,88),(120,46,65),
+                       (123,47,34),(120,44,7),(111,53,-29)], float)
+    for i, width in enumerate([10, 7, 4, 2, 1.3]):
+        path = fringe + rng.normal(size=fringe.shape)*2
+        path[2:, 1] += [6,0,-5,-10,12][i] - side*3
+        path[-1, 1] = max(49, path[-1, 1])
+        path[-1, 2] += rng.uniform(-6,12)
+        lock(path, width, side)
+    # One fine curl bends back inside the brow, the other sweeps out.
+    if side < 0:
+        curl = [(69,2,75),(102,19,82),(120,36,61),(125,35,33),
+                (125,20,12),(121,12,-9),(115,15,-28)]
+    else:
+        curl = [(68,2,63),(101,24,76),(117,46,53),(120,39,20),
+                (117,36,9),(112,47,-8),(108,50,-31)]
+    for i, w in enumerate([6, 2.5, 1.3]):
+        strand = np.array(curl, float)
+        strand[1:, 1] += i*np.array([4, 3, -2, -3, -2, 1])
+        strand[-1, 2] += 6*i
+        lock(strand, w, side)
+
 # eyebrows: thin black ribbons lying on the face
 FV = HV[HV[:, 0] > 0.09]
 def surf(y, z):
@@ -374,6 +466,7 @@ for sg in (1, -1):
     ribbon((sg*0.009, sg*0.050), lambda t: LL_BZ+0.0065*t-0.0045*max(t-0.7, 0)/0.3, lambda t: 0.0008+0.0026*np.sin(np.pi*min(t*2.2+0.25, 1)*0.5)*(1-0.75*t**2))
     # moustache removed (owner wants no facial hair)
 hairP = np.array(hv); hairF = np.array(hf)
+assert len(hairP) < 65535 and np.isfinite(hairP).all()
 print('hair', len(hairP), 'verts', len(hairF), 'tris')
 
 # eyes: white eyeball with a dark iris. eyef > 127 marks the iris (thresholded per pixel in the viewer)
@@ -392,6 +485,10 @@ def put(name, arr):
 put('pos', Pm[:, [1, 2, 0]].astype('<f4')); put('idx', tris.astype('<u2' if len(Pm) < 65536 else '<u4'))
 put('skinIndex', idx4.astype('<u1')); put('skinWeight', np.round(w4*255).astype('<u1'))
 put('muscle', np.round(M*255).astype('<u1')); put('shorts', np.round(shorts*255).astype('<u1')); put('eye', eyef); put('lines', lines.astype('<f4')); put('hairPos', hairP[:, [1, 2, 0]].astype('<f4')); put('hairIdx', hairF.astype('<u2'))
+strand = np.zeros(len(hairP), dtype='u1')
+for start, fade in shine:
+    strand[start:start+10*len(fade):10] = np.round(255*fade)
+put('hairStrand', strand)
 open(f'{OUT}/char.bin', 'wb').write(buf)
 json.dump({'bones': KEEP, 'parent': parent, 'head': np.round(head[:, [1, 2, 0]], 5).tolist(), 'muscles': MUS, 'views': views}, open(f'{OUT}/char.json', 'w'))
 print('char.bin', len(buf)//1024, 'KB')

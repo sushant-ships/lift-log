@@ -52,6 +52,8 @@ void main(){
   float tone=1.-obj*toneK*(.13*smoothstep(.40,.62,shade)+.12*smoothstep(.72,.90,shade)+.20*cav);          // soft grey wash, two steps plus cavities
   vec3 fill=col.rgb*mix(tone,1.,isDark)+isDark*obj*toneK*mix(.03,.16,step(.75,col.a))*(1.-smoothstep(.25,.6,shade));               // dark fills get a light side instead
   vec3 outc=mix(fill,ink,max(e,hatch*.7)); outc=mix(outc,vec3(mix(.36,.80,step(.75,col.a))),e*hin*.9);
+  // Use the drawn strokes on locks instead of tracing every overlap.
+  if(abs(col.a-.5)<.01 && isDark>.5) outc=col.rgb+vec3(.012*(1.-shade)+.012*e*hin);
   gl_FragColor=vec4(outc,1.);
   #include <colorspace_fragment>
 }`;
@@ -144,7 +146,16 @@ export async function createViewer(canvas, base = './') {
     for (let i = 0; i < hp.length; i += 3) { hp[i] -= o[0]; hp[i + 1] -= o[1]; hp[i + 2] -= o[2]; }
     let hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.BufferAttribute(hp, 3)); hg.setIndex(new THREE.BufferAttribute(view('hairIdx', Uint16Array), 1));
     hg.computeVertexNormals();
-    const hm = new THREE.MeshBasicMaterial({ color: HAIR, side: THREE.DoubleSide }); hm.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a=.5;'); };   // alpha .5 marks hair for the ink pass
+    hg.setAttribute('strand', new THREE.BufferAttribute(view('hairStrand', Uint8Array), 1, true));
+    const hm = new THREE.MeshBasicMaterial({ color: HAIR, side: THREE.DoubleSide });
+    hm.onBeforeCompile = (s) => {
+      s.vertexShader = 'attribute float strand; varying float vStrand;\n' + s.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStrand = strand;');
+      s.fragmentShader = 'varying float vStrand;\n' + s.fragmentShader
+        .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+          gl_FragColor.rgb += vec3(.44*smoothstep(.76, .99, vStrand));
+          gl_FragColor.a = .5;`); // hair marker for the ink pass
+    };
     const hair = new THREE.Mesh(hg, hm); hair.castShadow = true; hair.frustumCulled = false; bones[hb].add(hair);
   }
 
