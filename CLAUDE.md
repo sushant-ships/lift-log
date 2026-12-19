@@ -3,6 +3,8 @@
 Static site on GitHub Pages (branch `main`, root): https://sushant-ships.github.io/lift-log/
 Owner: Sushant. Style rules he gave: short plain answers, no em dashes, ask if unclear.
 
+**Read `CONTEXT.md` first.** It has what the owner asked for, what he rejected, and what is still open.
+
 ## What it is
 A workout tracker for his "4 Days Upper Lower" cut program (Legs, Upper A, Upper B, Arms + Shoulders) with a
 real-time 3D form demo on every exercise. He uses the demos to check his own form, so machine layout and joint
