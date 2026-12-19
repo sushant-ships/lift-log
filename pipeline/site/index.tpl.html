@@ -84,7 +84,7 @@ nav button[aria-current=true]{background:var(--card2);color:var(--ink)}
 .set input::placeholder{color:var(--dim);font-weight:500}
 .set input:focus{outline:none;border-color:var(--acc);background:var(--card3)}
 .set .rir{font-size:12px;color:var(--mut);text-align:center;line-height:1.1}
-.set .rir b{display:block;color:var(--ink);font-size:15px}
+.set .rir select{display:block;width:100%;margin:0;height:26px;padding:0;border:0;border-bottom:1px dashed var(--dim);border-radius:0;background:transparent;color:var(--ink);font-size:16px;font-weight:700;text-align:center;text-align-last:center;-webkit-appearance:none;appearance:none}
 .chk{width:50px;height:46px;border-radius:12px;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center}
 .chk svg{width:22px;height:22px;stroke:var(--dim)}
 .set.done .chk{background:var(--good);border-color:var(--good)}
@@ -233,7 +233,7 @@ function renderLog(){
 ${sg?`<div class="last"><span>Last (${fmtDate(sg.date)}): <b>${sg.sets.map(t=>fmtW(t.w)+"×"+t.r).join(", ")}</b></span><span class="go">${sg.up?(a?"Drop assist to ":"Go up to ")+fmtW(sg.w):"Stay at "+fmtW(sg.w)}</span></div>`:""}
 ${wuHTML(ex,E.sets[0].w||(sg&&sg.w)||"")}
 <div class="sets"><div class="sh"><span></span><span>${a?"Assist lb":"Weight lb"}</span><span>Reps</span><span>RIR</span><span></span></div>
-${E.sets.map((s,j)=>{const pw=sg?fmtW(sg.w):"",pr=sg&&sg.sets[j]?sg.sets[j].r:ex.hi;return `<div class="set${s.done?" done":""}" id="set-${i}-${j}"><span class="n">${j+1}</span><input id="w-${i}-${j}" inputmode="decimal" autocomplete="off" aria-label="Weight, set ${j+1}" placeholder="${pw}" value="${s.w===""?"":esc(s.w)}"><input id="r-${i}-${j}" inputmode="numeric" autocomplete="off" aria-label="Reps, set ${j+1}" placeholder="${pr}" value="${s.r===""?"":esc(s.r)}"><span class="rir"><b>${s.rir}</b>left</span><button class="chk" data-set="${i}-${j}" aria-label="Mark set ${j+1} done" aria-pressed="${s.done}">${CHK}</button></div>`}).join("")}</div>
+${E.sets.map((s,j)=>{const pw=sg?fmtW(sg.w):"",pr=sg&&sg.sets[j]?sg.sets[j].r:ex.hi;return `<div class="set${s.done?" done":""}" id="set-${i}-${j}"><span class="n">${j+1}</span><input id="w-${i}-${j}" inputmode="decimal" autocomplete="off" aria-label="Weight, set ${j+1}" placeholder="${pw}" value="${s.w===""?"":esc(s.w)}"><input id="r-${i}-${j}" inputmode="numeric" autocomplete="off" aria-label="Reps, set ${j+1}" placeholder="${pr}" value="${s.r===""?"":esc(s.r)}"><label class="rir"><select id="x-${i}-${j}" aria-label="Reps left in the tank, set ${j+1}">${[0,1,2,3,4,5].map(n=>`<option${n==s.rir?" selected":""}>${n}</option>`).join("")}</select>left</label><button class="chk" data-set="${i}-${j}" aria-label="Mark set ${j+1} done" aria-pressed="${s.done}">${CHK}</button></div>`}).join("")}</div>
 <details class="form"><summary>Form check</summary><h4>Do</h4><ul>${ex.do.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><h4>Avoid</h4><ul class="no">${ex.no.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(ex.q+" proper form")}" target="_blank" rel="noopener">Watch a real person do it ↗</a></details></article>`});
   h+=`<button class="big" id="fin">Finish workout</button><button class="ghost" id="discard">Discard this workout</button>`;
   v.innerHTML=h;updHero();watchDemos();
@@ -365,6 +365,7 @@ document.addEventListener("click",e=>{const t=e.target.closest("button,label");i
 });
 document.addEventListener("input",e=>{const m=/^([wr])-(\d+)-(\d+)$/.exec(e.target.id||"");if(!m||!cur)return;const s=cur.ex[+m[2]].sets[+m[3]];s[m[1]]=e.target.value;if(m[1]==="w"&&+m[3]===0)refreshWU(+m[2]);persist()});
 document.addEventListener("change",e=>{if(e.target.id==="exsel")drawChart();
+  const mx=/^x-(\d+)-(\d+)$/.exec(e.target.id||"");if(mx&&cur){cur.ex[+mx[1]].sets[+mx[2]].rir=Number(e.target.value);persist();return}
   if(e.target.id==="impf"){const f=e.target.files[0];if(!f)return;f.text().then(t=>{try{const arr=JSON.parse(t);if(!Array.isArray(arr))throw 0;const have=new Map(sessions.map(x=>[x.id,x]));for(const r of arr){const c=clean(r);if(c.id)have.set(c.id,c)}sessions=[...have.values()];ls.set("ll_sessions",sessions);renderHis();updHero()}catch(err){e.target.parentNode.firstChild.textContent="Not a Lift Log file"}})}});
 document.addEventListener("pointerdown",e=>{const d=e.target.closest(".demo");if(d){const h=d.querySelector(".hint");if(h)h.style.display="none"}},{passive:true});
 
