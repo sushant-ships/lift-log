@@ -1,0 +1,8 @@
+<!doctype html><html><body style="margin:0;background:#0b0d12"><canvas id=c style="width:960px;height:600px;display:block"></canvas>
+<script type="module">
+import {createViewer} from './viewer.js';
+const q=new URLSearchParams(location.search); const v=await createViewer(document.getElementById('c'),'./');
+window.v=v; if(q.get('heat')){v.showHeat(JSON.parse(q.get('heat')));} else {await v.load(q.get('ex')||'00'); if(q.get('view'))v.view(q.get('view')); v.setPhase(+(q.get('s')||0));}
+v.renderOnce(); v.renderOnce(); window.done=1;
+window.shot=async(ex,s,view)=>{if(ex!==window._ex){await v.load(ex);window._ex=ex;} v.view(view||'default'); v.setPhase(s); v.renderOnce(); v.renderOnce(); return 1;};
+</script></body></html>
