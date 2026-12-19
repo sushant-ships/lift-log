@@ -313,13 +313,13 @@ np.savez(f'{OUT}/char.npz', P=Pm, N=N, tris=tris, W=Wm, idx4=idx4, w4=w4, head=h
 json.dump({'bones': KEEP, 'muscles': MUS}, open(f'{OUT}/char_names.json', 'w'))
 
 # ---------- hair: messy middle part, built from tapered tufts that follow the scalp ----------
-rng = np.random.default_rng(7)
+rng = np.random.default_rng(7); LL_BZ = float(os.environ.get('LL_BZ', 1.6445)); LL_MZ = float(os.environ.get('LL_MZ', 1.5660))
 HV = Pm[(Wm[:, BI['head']] > 0.5) & ~iseye]; HC = np.array([0.058, 0.0, 1.645]); HD = HV-HC; HR = np.linalg.norm(HD, axis=1); HD = HD/HR[:, None]
 def sdir(th, ph): th = np.radians(th); ph = np.radians(ph); return np.array([np.sin(th)*np.cos(ph), np.sin(th)*np.sin(ph), np.cos(th)])   # th from straight up, ph 0 = front, 90 = left
 def scalp(d):
     c = HD @ d; m = c > np.cos(np.radians(11)); return HR[m].max() if m.any() else HR[np.argmax(c)]
 def hairline(ph):                    # how far down from the top the hair reaches, by direction
-    c = np.cos(np.radians(ph)); return 61+26*(1-c)/2*2*(c > 0)+(26+15*(-c))*(c <= 0) if False else (61+26*(1-c) if c > 0 else 87+20*(-c))
+    c = np.cos(np.radians(ph)); return 61+26*(1-c)/2*2*(c > 0)+(26+15*(-c))*(c <= 0) if False else (62+44*(1-c) if c > 0 else 106+22*(-c))
 hv = []; hf = []
 # One shell split into locks that all run out from the crown. Each lock bulges in the middle and meets its neighbour
 # in a groove, which the ink pass draws as a strand line. Each lock ends in a point, so the hem is jagged.
@@ -327,22 +327,22 @@ def slerp(d0, d1, t):
     om = np.arccos(np.clip(d0 @ d1, -1, 1)); return d0 if om < 1e-6 else (np.sin((1-t)*om)*d0+np.sin(t*om)*d1)/np.sin(om)
 def root(ph):                         # every lock starts on the part, a line over the top of the head
     c = np.cos(np.radians(ph)); return sdir(44*c, 0) if c > 0 else sdir(-26*c, 180)
-def tipdir(ph, L):                    # at the front the tips swing out to the sides, so the forehead stays open
-    a = abs((ph+180) % 360-180); sg = 1 if 0 < ph % 360 < 180 else -1; return sdir(L, sg*(26+a*(180-26)/180))
+def tipdir(ph, L, sg):                    # at the front the tips swing out to the sides, so the forehead stays open
+    w_ = (ph+180) % 360-180; a = abs(w_) if abs(w_) > 90 else max(sg*w_, 0); return sdir(L, sg*(38+a*(180-38)/180))
 NT, NU = 16, 11
 for layer in range(3):
     for half in (0, 180):
         bounds = [0.0]
-        while bounds[-1] < 180-14: bounds.append(bounds[-1]+rng.uniform(*[(12, 20), (9, 16), (6, 11)][layer]))
+        while bounds[-1] < 180-14: bounds.append(bounds[-1]+rng.uniform(*[(12, 20), (9, 16), (6, 11)][layer])*(0.5 if bounds[-1] < 45 else 1))   # finer strands at the fringe
         bounds[-1] = 180.0
         for k in range(len(bounds)-1):
             p0, p1 = half+bounds[k], half+bounds[k+1]; pc = (p0+p1)/2; c = np.cos(np.radians(pc)); front = max(c, 0)**1.2
-            Lc = (hairline(26+abs((pc+180) % 360-180)*154/180)+21*front-3*max(-c, 0)+rng.uniform(-4, 6))*(1-[0, 0.16, 0.34][layer]*rng.uniform(0.5, 1.3)); spike = 9+6*front+rng.uniform(-3, 5); nar = [0.45, 0.88, 0.94][layer]
-            vol = 0.016+0.008*front+0.007*layer+rng.uniform(-0.003, 0.004); flick = 0.004+0.010*front+rng.uniform(0, 0.007)+0.004*layer; tw = rng.uniform(-9, 9)*(1+0.6*layer); skew = rng.uniform(-0.5, 0.5)
+            Lc = (hairline(26+abs((pc+180) % 360-180)*154/180)+36*front-3*max(-c, 0)+rng.uniform(-4, 6))*(1-[0, 0.16, 0.34][layer]*rng.uniform(0.5, 1.3)*(1-0.5*front)); spike = 9+6*front+rng.uniform(-3, 5); nar = [0.45, 0.88, 0.94][layer]
+            vol = 0.024+0.008*front+0.007*layer+rng.uniform(-0.003, 0.004); flick = 0.012+0.008*front+rng.uniform(0, 0.014)+0.004*layer; tw = rng.uniform(-9, 9)*(1+0.6*layer); skew = rng.uniform(-0.5, 0.5)
             base = len(hv)
             for j in range(NU):
-                u = -1+2*j/(NU-1); bulge = np.sqrt(max(1-u*u, 0)); ph = p0+(p1-p0)*(u+1)/2; L = Lc-spike*(abs(u-skew)/(1+abs(skew)))**1.7-(14 if layer == 0 else 6)*max(0, 1-abs((ph+180) % 360-180)/38)
-                d0 = root(ph); d1 = tipdir(ph+tw, L); d1c = tipdir(p0+(p1-p0)*(skew+1)/2+tw, L)
+                u = -1+2*j/(NU-1); bulge = np.sqrt(max(1-u*u, 0)); ph = p0+(p1-p0)*(u+1)/2; L = Lc-spike*(abs(u-skew)/(1+abs(skew)))**1.7-(34 if layer == 0 else 16)*max(0, 1-abs((ph+180) % 360-180)/34)
+                d0 = root(ph); sd = 1 if half == 0 else -1; d1 = tipdir(ph+tw, L, sd); d1c = tipdir(p0+(p1-p0)*(skew+1)/2+tw, L, sd)
                 for i in range(NT+1):
                     t = i/NT; g = np.clip((t-0.10)/0.35, 0, 1); d = slerp(d0, slerp(d1, d1c, nar*t**2.2), t); d = d/np.linalg.norm(d)   # the lock narrows to a point
                     lift = (0.007+vol*np.sin(np.pi*min(t*1.1, 1))**0.8)*(1-g+g*(0.40+0.60*bulge))+flick*t**3*bulge+0.0045*layer
@@ -350,6 +350,22 @@ for layer in range(3):
             for j in range(NU-1):
                 for i in range(NT):
                     a0 = base+j*(NT+1)+i; b0 = a0+NT+1; hf.extend([[a0, a0+1, b0+1], [a0, b0+1, b0]])
+# eyebrows: thin black ribbons lying on the face
+FV = HV[HV[:, 0] > 0.09]
+def surf(y, z):
+    m = (np.abs(FV[:, 1]-y) < 0.006) & (np.abs(FV[:, 2]-z) < 0.006); return FV[m, 0].max() if m.any() else FV[np.argmin((FV[:, 1]-y)**2+(FV[:, 2]-z)**2), 0]
+def ribbon(ys, zc, hh, n=14, m=4):
+    base = len(hv)
+    for i in range(n+1):
+        t = i/n; y = ys[0]+(ys[1]-ys[0])*t
+        for j in range(m+1):
+            z = zc(t)+hh(t)*(2*j/m-1); hv.append(np.array([surf(y, z)+0.0022, y, z]))
+    for i in range(n):
+        for j in range(m):
+            a0 = base+i*(m+1)+j; b0 = a0+m+1; hf.extend([[a0, a0+1, b0+1], [a0, b0+1, b0]])
+for sg in (1, -1):
+    ribbon((sg*0.009, sg*0.050), lambda t: LL_BZ+0.0065*t-0.0045*max(t-0.7, 0)/0.3, lambda t: 0.0010+0.0036*np.sin(np.pi*min(t*2.2+0.25, 1)*0.5)*(1-0.75*t**2))
+    # moustache removed (owner wants no facial hair)
 hairP = np.array(hv); hairF = np.array(hf)
 print('hair', len(hairP), 'verts', len(hairF), 'tris')
 
@@ -360,7 +376,7 @@ def put(name, arr):
     b = arr.tobytes(); views[name] = [len(buf), len(b), str(arr.dtype), list(arr.shape)]; buf.extend(b)
 put('pos', Pm[:, [1, 2, 0]].astype('<f4')); put('idx', tris.astype('<u2' if len(Pm) < 65536 else '<u4'))
 put('skinIndex', idx4.astype('<u1')); put('skinWeight', np.round(w4*255).astype('<u1'))
-put('muscle', np.round(M*255).astype('<u1')); put('shorts', np.round(shorts*255).astype('<u1')); put('eye', iseye.astype('<u1')); put('lines', lines.astype('<f4')); put('hairPos', hairP[:, [1, 2, 0]].astype('<f4')); put('hairIdx', hairF.astype('<u2'))
+put('muscle', np.round(M*255).astype('<u1')); put('shorts', np.round(shorts*255).astype('<u1')); put('eye', (iseye*255).astype('<u1')); put('lines', lines.astype('<f4')); put('hairPos', hairP[:, [1, 2, 0]].astype('<f4')); put('hairIdx', hairF.astype('<u2'))
 open(f'{OUT}/char.bin', 'wb').write(buf)
 json.dump({'bones': KEEP, 'parent': parent, 'head': np.round(head[:, [1, 2, 0]], 5).tolist(), 'muscles': MUS, 'views': views}, open(f'{OUT}/char.json', 'w'))
 print('char.bin', len(buf)//1024, 'KB')

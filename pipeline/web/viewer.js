@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 const D2R = Math.PI / 180;
 // ink drawing style: white fills, black outlines drawn in a screen-space pass, muscle grooves inked on the body.
 // Worked muscles are filled red only when the Muscles setting is on.
-const HAIR = 0xffffff, PAPER = 0xffffff, INK = 0x0c0c0e;
+const HAIR = 0x0c0c0e, PAPER = 0xffffff, INK = 0x0c0c0e;
 const lin = (c) => c.map(v => Math.pow(v, 2.2));   // colours below are written as they look on screen
 const SKIN = [1, 1, 1], EYE = lin([0.1, 0.1, 0.1]);
 const PRIM = lin([0.88, 0.22, 0.17]), SEC = lin([0.97, 0.66, 0.58]);
@@ -43,7 +43,10 @@ void main(){
   float obj=1.-step(.99999,texture2D(tDepth,uv).x), dark=smoothstep(.66,.92,shade)*obj*hatchK;   // hatching in the deep shadow only
   vec2 hp=P+(vec2(vn(P/50.+3.),vn(P/50.+47.))-.5)*5.; float c=(hp.x+hp.y)/5.2, ln=abs(fract(c)-.5)*2.;
   float hatch=(1.-smoothstep(dark*.34,dark*.34+.3,ln))*step(.02,dark)*smoothstep(.28,.42,vn(vec2((hp.x-hp.y)/22.,floor(c)*7.3)));
-  gl_FragColor=vec4(mix(col.rgb,ink,max(e,hatch*.7)),1.);
+  vec2 ho=px*thick*1.3; float hin=1.;   // inside black hair the strand edges are drawn light instead of dark
+  for(int i=0;i<4;i++){vec2 q=uv+ho*vec2(i<2?1.:-1.,(i==0||i==2)?1.:-1.); float a=texture2D(tColor,q).a; hin*=step(.3,a)*step(a,.7);}
+  vec3 outc=mix(col.rgb,ink,max(e,hatch*.7)); outc=mix(outc,vec3(.80),e*hin*.9);
+  gl_FragColor=vec4(outc,1.);
   #include <colorspace_fragment>
 }`;
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -103,7 +106,7 @@ export async function createViewer(canvas, base = './') {
   const GRP = { chest: 0, front_delt: 1, side_delt: 2, rear_delt: 1, biceps: 3, triceps: 0, forearms: 1, abs: 1, obliques: 2, lats: 3, upper_back: 0, traps: 3, lower_back: 1, glutes: 0, quads: 1, hamstrings: 2, adductors: 3, calves: 0 };
   const gi = J.muscles.map(m => GRP[m] ?? 0);
   const hl = new Float32Array(nv * 2), misc = new Float32Array(nv * 2), grp = new Float32Array(nv * 4);
-  for (let i = 0; i < nv; i++) { misc[i * 2] = sh[i] ? 1 : 0; misc[i * 2 + 1] = eye[i] ? 1 : 0; for (let k = 0; k < NM; k++) { const w = Math.min(1, mus[i * NM + k] / 200), o = i * 4 + gi[k]; if (w > grp[o]) grp[o] = w; } }
+  for (let i = 0; i < nv; i++) { misc[i * 2] = sh[i] ? 1 : 0; misc[i * 2 + 1] = eye[i] / 255; for (let k = 0; k < NM; k++) { const w = Math.min(1, mus[i * NM + k] / 200), o = i * 4 + gi[k]; if (w > grp[o]) grp[o] = w; } }
   geo.setAttribute('hl', new THREE.BufferAttribute(hl, 2)); geo.setAttribute('misc', new THREE.BufferAttribute(misc, 2)); geo.setAttribute('grp', new THREE.BufferAttribute(grp, 4));
   { const L = J.views.lines ? view('lines', Float32Array) : new Float32Array(nv * 8), la = new Float32Array(nv * 4), lb = new Float32Array(nv * 4);   // drawn muscle lines: 4 x (field, weight)
     for (let i = 0; i < nv; i++) for (let k = 0; k < 4; k++) { la[i * 4 + k] = L[i * 8 + k]; lb[i * 4 + k] = L[i * 8 + 4 + k]; }
@@ -135,7 +138,8 @@ export async function createViewer(canvas, base = './') {
     for (let i = 0; i < hp.length; i += 3) { hp[i] -= o[0]; hp[i + 1] -= o[1]; hp[i + 2] -= o[2]; }
     let hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.BufferAttribute(hp, 3)); hg.setIndex(new THREE.BufferAttribute(view('hairIdx', Uint16Array), 1));
     hg.computeVertexNormals();
-    const hair = new THREE.Mesh(hg, new THREE.MeshBasicMaterial({ color: HAIR, side: THREE.DoubleSide })); hair.castShadow = true; hair.frustumCulled = false; bones[hb].add(hair);
+    const hm = new THREE.MeshBasicMaterial({ color: HAIR, side: THREE.DoubleSide }); hm.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a=.5;'); };   // alpha .5 marks hair for the ink pass
+    const hair = new THREE.Mesh(hg, hm); hair.castShadow = true; hair.frustumCulled = false; bones[hb].add(hair);
   }
 
   function paint(fn) {
