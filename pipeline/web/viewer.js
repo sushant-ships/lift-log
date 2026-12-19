@@ -11,13 +11,13 @@ const SKIN = [1, 1, 1], EYE = lin([0.1, 0.1, 0.1]);
 const PRIM = lin([0.88, 0.22, 0.17]), SEC = lin([0.97, 0.66, 0.58]);
 const HEAT = [SKIN, lin([0.78, 0.87, 0.99]), lin([0.45, 0.66, 0.98]), lin([0.20, 0.42, 0.93]), lin([0.08, 0.20, 0.70])];
 const MATS = {
-  frame: { color: 0xffffff }, pad: { color: 0xffffff }, plate: { color: 0xffffff }, steel: { color: 0xffffff },
+  frame: { color: 0xffffff }, pad: { color: 0x47474b }, plate: { color: 0x2c2c30 }, steel: { color: 0xe4e4e8 },
   cable: { color: 0x0c0c0e }, accent: { color: 0xffffff },
 };
 const POST_VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const POST_FS = `
 #include <packing>
-uniform sampler2D tColor,tNormal,tDepth; uniform vec2 px; uniform float near,far,thick,cssPx,hatchK; uniform vec3 ink,lightV; varying vec2 vUv;
+uniform sampler2D tColor,tNormal,tDepth; uniform vec2 px; uniform float near,far,thick,cssPx,hatchK,toneK; uniform vec3 ink,lightV; varying vec2 vUv;
 float vz(vec2 uv){return -perspectiveDepthToViewZ(texture2D(tDepth,uv).x,near,far);}
 vec3 nr(vec2 uv){return texture2D(tNormal,uv).xyz*2.-1.;}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -43,9 +43,15 @@ void main(){
   float obj=1.-step(.99999,texture2D(tDepth,uv).x), dark=smoothstep(.66,.92,shade)*obj*hatchK;   // hatching in the deep shadow only
   vec2 hp=P+(vec2(vn(P/50.+3.),vn(P/50.+47.))-.5)*5.; float c=(hp.x+hp.y)/5.2, ln=abs(fract(c)-.5)*2.;
   float hatch=(1.-smoothstep(dark*.34,dark*.34+.3,ln))*step(.02,dark)*smoothstep(.28,.42,vn(vec2((hp.x-hp.y)/22.,floor(c)*7.3)));
-  vec2 ho=px*thick*1.3; float hin=1.;   // inside black hair the strand edges are drawn light instead of dark
-  for(int i=0;i<4;i++){vec2 q=uv+ho*vec2(i<2?1.:-1.,(i==0||i==2)?1.:-1.); float a=texture2D(tColor,q).a; hin*=step(.3,a)*step(a,.7);}
-  vec3 outc=mix(col.rgb,ink,max(e,hatch*.7)); outc=mix(outc,vec3(.80),e*hin*.9);
+  vec2 ho=px*thick*1.3; float hin=1.;   // inside dark fills (hair, pads, plates) the edges are drawn light instead of dark
+  for(int i=0;i<4;i++){vec2 q=uv+ho*vec2(i<2?1.:-1.,(i==0||i==2)?1.:-1.); vec4 a=texture2D(tColor,q); hin*=(1.-step(.42,max(a.r,max(a.g,a.b))))*step(.25,a.a);}
+  float zc=vz(uv), cav=0.;                                               // cavity shade: darker where nearby surfaces sit in front (contact, folds)
+  for(int i=0;i<8;i++){float an=float(i)*.7854+vn(P/3.)*.8; vec2 q=uv+vec2(cos(an),sin(an))*px*cssPx*(i<4?5.:11.); float dz=zc-vz(q); cav+=smoothstep(.004,.03,dz)*(1.-smoothstep(.10,.22,dz));}
+  cav=min(cav/8.*1.6,1.);
+  float isDark=(1.-step(.42,max(col.r,max(col.g,col.b))))*step(.25,col.a);
+  float tone=1.-obj*toneK*(.13*smoothstep(.40,.62,shade)+.12*smoothstep(.72,.90,shade)+.20*cav);          // soft grey wash, two steps plus cavities
+  vec3 fill=col.rgb*mix(tone,1.,isDark)+isDark*obj*toneK*mix(.03,.16,step(.75,col.a))*(1.-smoothstep(.25,.6,shade));               // dark fills get a light side instead
+  vec3 outc=mix(fill,ink,max(e,hatch*.7)); outc=mix(outc,vec3(mix(.36,.80,step(.75,col.a))),e*hin*.9);
   gl_FragColor=vec4(outc,1.);
   #include <colorspace_fragment>
 }`;
@@ -72,7 +78,7 @@ export async function createViewer(canvas, base = './') {
   const normRT = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); normRT.depthTexture = new THREE.DepthTexture(4, 4);
   const normMat = new THREE.MeshNormalMaterial();
   const post = new THREE.ShaderMaterial({ vertexShader: POST_VS, fragmentShader: POST_FS, depthTest: false, depthWrite: false, defines: { TAPS: SS === 2 ? 4 : 1, NLO: '0.5', NHI: '1.0', BLO: '0.4', BHI: '0.8' },
-    uniforms: { tColor: { value: colorRT.texture }, tNormal: { value: normRT.texture }, tDepth: { value: normRT.depthTexture }, px: { value: new THREE.Vector2() }, near: { value: 0.1 }, far: { value: 60 }, thick: { value: 1 }, cssPx: { value: 1 }, hatchK: { value: 1 }, lightV: { value: new THREE.Vector3(0, 0, 1) }, ink: { value: new THREE.Color(INK) } } });
+    uniforms: { tColor: { value: colorRT.texture }, tNormal: { value: normRT.texture }, tDepth: { value: normRT.depthTexture }, px: { value: new THREE.Vector2() }, near: { value: 0.1 }, far: { value: 60 }, thick: { value: 1 }, cssPx: { value: 1 }, hatchK: { value: 1 }, toneK: { value: 1 }, lightV: { value: new THREE.Vector3(0, 0, 1) }, ink: { value: new THREE.Color(INK) } } });
   const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post));
   const bsz = new THREE.Vector2();
   function draw() {
@@ -173,11 +179,13 @@ export async function createViewer(canvas, base = './') {
   // machine
   const mats = {}; for (const k in MATS) mats[k] = new THREE.MeshToonMaterial({ color: MATS[k].color, gradientMap: ramp });
   const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 28), sphGeo = new THREE.SphereGeometry(1, 24, 16);
+  const PP = [[0, .5], [.07, .5], [.07, .56], [.17, .56], [.2, .44], [.24, .3], [.5, .3], [.52, .36], [.56, .36], [.58, .3], [.8, .3], [.85, .5], [.965, .5], [1, .38]];   // plate: bore collar, hub, recess with a raised ring, rim
+  const plateGeo = new THREE.LatheGeometry([...PP, ...PP.slice().reverse().map(([r, y]) => [r, -y])].map(([r, y]) => new THREE.Vector2(r, y)), 44);
   const machine = new THREE.Group(); scene.add(machine);
   function mk(p, x) {
     let m;
     if (p.k === 'box') { const r = Math.min(x[7], x[8], x[9]) * Math.min(0.5, Math.max(0.06, p.b * 0.5)); m = new THREE.Mesh(new RoundedBoxGeometry(x[7], x[8], x[9], 3, r), mats[p.m]); m.userData.box = 1; }
-    else m = new THREE.Mesh(p.k === 'cyl' ? cylGeo : sphGeo, mats[p.m]);
+    else m = new THREE.Mesh(p.k === 'cyl' ? (p.m === 'plate' && x[8] < x[7] * 0.8 ? plateGeo : cylGeo) : sphGeo, mats[p.m]);
     m.castShadow = true; return m;
   }
   function place(m, x, o = 0) {
@@ -286,7 +294,7 @@ export async function createViewer(canvas, base = './') {
       setCam(az, name === 'default' ? c[1] : 10, c[2], c[3]);
     },
     showHeat(levels, opts = {}) { mode = 'heat'; fitPts = null; bbox = [[-0.75, 0, -0.3], [0.75, 1.78, 0.3]]; clearMachine(); ex = null; camDef = null; for (const b of bones) b.quaternion.identity(); bones[0].position.set(restRoot[0], restRoot[1], restRoot[2]); heat(levels); spin = opts.spin || 0; body.rotation.y = opts.rot || 0; setCam(0, 6, 5.6, [0, 0.9, 0]); fit(); },
-    setHeat: heat, setHatch(k) { post.uniforms.hatchK.value = k; }, setBox(lo, hi) { bbox = [lo, hi]; fitPts = null; setCam(curAz, curEl, 5.6, [0, 0.9, 0]); }, setMuscles(on) { uMus.value = on ? 1 : 0; }, setValley(a, b) { uVal.value.set(a, b); },
+    setHeat: heat, setHatch(k) { post.uniforms.hatchK.value = k; }, setTone(k) { post.uniforms.toneK.value = k; }, setBox(lo, hi) { bbox = [lo, hi]; fitPts = null; setCam(curAz, curEl, 5.6, [0, 0.9, 0]); }, setMuscles(on) { uMus.value = on ? 1 : 0; }, setValley(a, b) { uVal.value.set(a, b); },
     setSpeed(v) { speed = v; }, setPaused(v) { paused = v; }, isPaused: () => paused, setPhase(v) { phase = v; },
     start, stop, renderOnce() { fit(); if (mode === 'ex' && ex) pose(phase != null ? phase : sAt(clock)); controls.update(); lights(); draw(); },
     prefetch: fetchEx,

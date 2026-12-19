@@ -44,6 +44,13 @@ if DET:
         for t_ in ('legs/%s-upperleg-muscle-incr', 'legs/%s-lowerleg-muscle-incr'): load_target(t_ % s_, DET*LEGK)
 for r in ('caucasian', 'asian', 'african'):
     load_target(f'macrodetails/{r}-male-young', 1/3)
+# face: smaller, neater nose; firmer jaw, chin and cheekbones
+FACE = float(os.environ.get('LL_FACE', 1.0))
+for t_, w_ in (('nose/nose-scale-horiz-decr', 0.55), ('nose/nose-scale-depth-decr', 0.35), ('nose/nose-volume-decr', 0.5), ('nose/nose-nostrils-width-decr', 0.5), ('nose/nose-point-up', 0.25),
+               ('chin/chin-bones-incr', 0.5), ('chin/chin-prominent-incr', 0.3), ('head/head-square', 0.3), ('cheek/l-cheek-bones-incr', 0.4), ('cheek/r-cheek-bones-incr', 0.4),
+               ('cheek/l-cheek-volume-decr', 0.4), ('cheek/r-cheek-volume-decr', 0.4),
+               ('eyes/l-eye-height2-incr', 0.7), ('eyes/r-eye-height2-incr', 0.7), ('eyes/l-eye-scale-incr', 0.3), ('eyes/r-eye-scale-incr', 0.3)):
+    load_target(t_, w_*FACE)
 
 # MH: x = character's left, y = up, z = front; units dm  ->  mine: x fwd, y left, z up; metres
 P = np.stack([V[:, 2], V[:, 0], V[:, 1]], 1)*0.1
@@ -333,7 +340,7 @@ NT, NU = 16, 11
 for layer in range(3):
     for half in (0, 180):
         bounds = [0.0]
-        while bounds[-1] < 180-14: bounds.append(bounds[-1]+rng.uniform(*[(12, 20), (9, 16), (6, 11)][layer])*(0.5 if bounds[-1] < 45 else 1))   # finer strands at the fringe
+        while bounds[-1] < 180-14: bounds.append(bounds[-1]+rng.uniform(*[(8, 13), (6, 10), (4, 8)][layer])*(0.5 if bounds[-1] < 45 else 1))   # finer strands at the fringe
         bounds[-1] = 180.0
         for k in range(len(bounds)-1):
             p0, p1 = half+bounds[k], half+bounds[k+1]; pc = (p0+p1)/2; c = np.cos(np.radians(pc)); front = max(c, 0)**1.2
@@ -364,10 +371,18 @@ def ribbon(ys, zc, hh, n=14, m=4):
         for j in range(m):
             a0 = base+i*(m+1)+j; b0 = a0+m+1; hf.extend([[a0, a0+1, b0+1], [a0, b0+1, b0]])
 for sg in (1, -1):
-    ribbon((sg*0.009, sg*0.050), lambda t: LL_BZ+0.0065*t-0.0045*max(t-0.7, 0)/0.3, lambda t: 0.0010+0.0036*np.sin(np.pi*min(t*2.2+0.25, 1)*0.5)*(1-0.75*t**2))
+    ribbon((sg*0.009, sg*0.050), lambda t: LL_BZ+0.0065*t-0.0045*max(t-0.7, 0)/0.3, lambda t: 0.0008+0.0026*np.sin(np.pi*min(t*2.2+0.25, 1)*0.5)*(1-0.75*t**2))
     # moustache removed (owner wants no facial hair)
 hairP = np.array(hv); hairF = np.array(hf)
 print('hair', len(hairP), 'verts', len(hairF), 'tris')
+
+# eyes: white eyeball with a dark iris. eyef > 127 marks the iris (thresholded per pixel in the viewer)
+eyef = np.zeros(len(Pm), '<u1')
+for sg in (1, -1):
+    m = iseye & (Pm[:, 1]*sg > 0); E = Pm[m]; c = E.mean(0); r = np.linalg.norm(E-c, axis=1).mean()
+    look = np.array([1.0, sg*0.04, -0.06]); look = look/np.linalg.norm(look); ang = np.arccos(np.clip(((E-c)/np.linalg.norm(E-c, axis=1)[:, None])@look, -1, 1))
+    eyef[m] = np.clip(255*(1-ang/(2*np.radians(float(os.environ.get('LL_IRIS', 23))))), 1, 255).astype('<u1')
+    print('eye', sg, c.round(4), 'r', round(r, 4), 'iris verts', int((eyef[m] > 127).sum()), 'of', int(m.sum()))
 
 # ---------- web export ----------
 buf = bytearray(); views = {}
@@ -376,7 +391,7 @@ def put(name, arr):
     b = arr.tobytes(); views[name] = [len(buf), len(b), str(arr.dtype), list(arr.shape)]; buf.extend(b)
 put('pos', Pm[:, [1, 2, 0]].astype('<f4')); put('idx', tris.astype('<u2' if len(Pm) < 65536 else '<u4'))
 put('skinIndex', idx4.astype('<u1')); put('skinWeight', np.round(w4*255).astype('<u1'))
-put('muscle', np.round(M*255).astype('<u1')); put('shorts', np.round(shorts*255).astype('<u1')); put('eye', (iseye*255).astype('<u1')); put('lines', lines.astype('<f4')); put('hairPos', hairP[:, [1, 2, 0]].astype('<f4')); put('hairIdx', hairF.astype('<u2'))
+put('muscle', np.round(M*255).astype('<u1')); put('shorts', np.round(shorts*255).astype('<u1')); put('eye', eyef); put('lines', lines.astype('<f4')); put('hairPos', hairP[:, [1, 2, 0]].astype('<f4')); put('hairIdx', hairF.astype('<u2'))
 open(f'{OUT}/char.bin', 'wb').write(buf)
 json.dump({'bones': KEEP, 'parent': parent, 'head': np.round(head[:, [1, 2, 0]], 5).tolist(), 'muscles': MUS, 'views': views}, open(f'{OUT}/char.json', 'w'))
 print('char.bin', len(buf)//1024, 'KB')
