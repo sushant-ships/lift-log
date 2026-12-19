@@ -47,7 +47,7 @@ nav button[aria-current=true]{background:var(--card2);color:var(--ink)}
 .note{margin-top:14px;padding:11px 14px;border-radius:13px;background:color-mix(in srgb,var(--warn) 12%,var(--card));border:1px solid color-mix(in srgb,var(--warn) 30%,transparent);font-size:13.5px;color:#f3d9a8}
 .ex{background:var(--card);border-radius:var(--r);margin-top:14px;overflow:hidden;border:1px solid var(--line)}
 .ex.all{border-color:color-mix(in srgb,var(--good) 45%,var(--line))}
-.demo{position:relative;aspect-ratio:16/11;background:radial-gradient(120% 90% at 50% 20%,#1c2230 0%,#10131a 55%,#0b0d12 100%);overflow:hidden;touch-action:pan-y}
+.demo{position:relative;aspect-ratio:16/11;background:#fff;overflow:hidden;touch-action:pan-y}
 .demo img,.demo canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .demo img{object-fit:cover;transition:opacity .25s}
 .demo.live img{opacity:0}
@@ -122,7 +122,7 @@ nav button[aria-current=true]{background:var(--card2);color:var(--ink)}
 .panel h3{font-size:16px;font-weight:780;padding:14px 14px 0}
 .panel p.sub{margin:3px 14px 0;font-size:12.5px;color:var(--mut)}
 .heat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;margin-top:8px}
-.heat .demo{aspect-ratio:3/4;background:radial-gradient(90% 70% at 50% 30%,#172036 0%,#0e1119 60%,#0b0d12 100%)}
+.heat .demo{aspect-ratio:3/4;background:#fff}
 .hl{padding:10px 14px 12px;font-size:13px;align-self:center}
 .hl div{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
 .hl div:last-child{border:0}
@@ -217,7 +217,7 @@ const CHK='<svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap=
 
 /* ---------- workout ---------- */
 function demoHTML(v,n){return `<div class="demo" data-v="${v}"><img src="data/poster/${v}.jpg" alt="" loading="lazy" decoding="async">${n?`<span class="num">${n}</span>`:""}<span class="hint">Drag to rotate</span>
-<div class="ctl"><button data-view="default" aria-pressed="true">3/4</button><button data-view="side">Side</button><button data-view="front">Front</button><button data-view="back">Back</button><span class="sp"></span><button data-slow aria-pressed="false">Slow</button><button data-pause aria-pressed="false" aria-label="Pause">❚❚</button></div></div>`}
+<div class="ctl"><button data-view="default" aria-pressed="true">3/4</button><button data-view="side">Side</button><button data-view="front">Front</button><button data-view="back">Back</button><span class="sp"></span><button data-mus aria-pressed="${ls.get("ll_mus",false)}">Muscles</button><button data-slow aria-pressed="false">Slow</button><button data-pause aria-pressed="false" aria-label="Pause">❚❚</button></div></div>`}
 function wuHTML(ex,w){if(!ex.wu)return"";const base=num(w);
   return `<div class="wu" id="wu-${ex.v}"><em>Warm-up</em>${ex.wu.map(([p,r])=>`<span>${base?`<b>${fmtW(Math.round(base*p/100/5)*5)}</b> × ${r}`:`<b>${p}%</b> × ${r}`}</span>`).join("")}</div>`}
 function renderLog(){
@@ -294,7 +294,7 @@ async function activate(el){if(active===el)return;const v=await getViewer();if(!
   active=el;el.insertBefore(canvas,el.querySelector("img").nextSibling);
   try{const heat=el.dataset.v==="heat";if(heat)v.showHeat(heatLevels().lv,{spin:0});else{await v.load(el.dataset.v);if(active!==el)return}
     el.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.view===(heat?"front":"default")));
-    const sl=el.querySelector("[data-slow]"),pa=el.querySelector("[data-pause]");v.setSpeed(sl&&sl.getAttribute("aria-pressed")==="true"?0.4:1);v.setPaused(!!pa&&pa.getAttribute("aria-pressed")==="true");
+    const sl=el.querySelector("[data-slow]"),pa=el.querySelector("[data-pause]");v.setSpeed(sl&&sl.getAttribute("aria-pressed")==="true"?0.4:1);v.setPaused(!!pa&&pa.getAttribute("aria-pressed")==="true");v.setMuscles(ls.get("ll_mus",false));
     v.start();requestAnimationFrame(()=>requestAnimationFrame(()=>{if(active===el)el.classList.add("live")}))}catch(e){console.warn(e)}}
 function deactivate(){if(viewer)viewer.stop();if(active)active.classList.remove("live");active=null}
 function watchDemos(){if(io)io.disconnect();deactivate();
@@ -354,6 +354,7 @@ document.addEventListener("click",e=>{const t=e.target.closest("button,label");i
   if(t.dataset.set){const [i,j]=t.dataset.set.split("-").map(Number);checkSet(i,j);return}
   if(t.dataset.view){const d=t.closest(".demo");d.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",b===t));
     if(active!==d){activate(d).then(()=>{if(active===d&&viewer){viewer.view(t.dataset.view);d.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",b===t))}});return}viewer&&viewer.view(t.dataset.view);return}
+  if("mus" in t.dataset){const on=!ls.get("ll_mus",false);ls.set("ll_mus",on);document.querySelectorAll("[data-mus]").forEach(b=>b.setAttribute("aria-pressed",on));if(viewer)viewer.setMuscles(on);return}
   if("slow" in t.dataset){const on=t.getAttribute("aria-pressed")!=="true";t.setAttribute("aria-pressed",on);if(viewer&&active===t.closest(".demo"))viewer.setSpeed(on?0.4:1);return}
   if("pause" in t.dataset){const on=t.getAttribute("aria-pressed")!=="true";t.setAttribute("aria-pressed",on);t.textContent=on?"▶":"❚❚";t.setAttribute("aria-label",on?"Play":"Pause");if(viewer&&active===t.closest(".demo"))viewer.setPaused(on);return}
   if(t.dataset.t){if(t.dataset.t==="skip"||!T){stopTimer();return}T.end+=Number(t.dataset.t)*1000;T.dur=Math.max(5,T.dur+Number(t.dataset.t));T.rung=false;ls.set("ll_timer",T);tick();return}

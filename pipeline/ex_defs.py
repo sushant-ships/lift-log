@@ -102,8 +102,8 @@ def leg_machine(extend):
         side_handles(P, x=0.12, y=0.31)
         for y in (0.36, -0.36): tube((KX, y, 0.05), (KX, y, P.z), 0.04)
         if not extend:
-            box((0.30, 0, P.z+0.118), (0.14, 0.44, 0.06), 'pad', bevel=0.5)
-            tube((0.30, 0.22, P.z+0.118), (0.30, 0.36, P.z+0.118), 0.02); tube((0.30, 0.36, P.z+0.118), (KX, 0.36, P.z), 0.02)
+            box((0.30, 0, P.z+0.124), (0.14, 0.44, 0.06), 'pad', bevel=0.5)
+            tube((0.30, 0.22, P.z+0.124), (0.30, 0.36, P.z+0.124), 0.02); tube((0.30, 0.36, P.z+0.124), (KX, 0.36, P.z), 0.02)
     def pose(s):
         ang = lerp(6, 80, s) if extend else lerp(80, 2, s)
         pz = dict(P=P, t=(188, 0) if extend else (178, 0))
@@ -167,7 +167,7 @@ def _():
         for k, sg in (('l', 1), ('r', -1)):
             kn = J[k+'kn']; dv = (kn-J[k+'hip']).normalized()
             inw = V(0, 0, 1).cross(dv).normalized()*(-sg)          # toward the midline, square to the thigh
-            pad = kn-dv*0.06+inw*0.088
+            pad = kn-dv*0.06+inw*0.098
             D.box('pad'+k, pad, (dv, inw, V(0, 0, 1)), (0.22, 0.05, 0.15), 'pad', 0.5)
             piv = V(0.20, 0, 0.34)
             D.tube('arm'+k, piv, V(pad.x, pad.y, 0.34), 0.025)
@@ -197,9 +197,9 @@ def _():
     def dyn(D, J, s):
         for k, sg in (('l', 1), ('r', -1)):
             h = J[k+'hand']
-            D.tube('arm'+k, V(piv.x, sg*0.31, piv.z), V(h.x, sg*0.31, h.z), 0.028)
-            D.tube('hd'+k, V(h.x, sg*0.31, h.z), h-V(0, sg*0.06, 0), 0.018, 'pad')
-            D.disk('cam'+k, V(piv.x, sg*0.31, piv.z), V(0, 1, 0), 0.07, 0.05, 'frame')
+            D.tube('arm'+k, V(piv.x, sg*0.32, piv.z), V(h.x, sg*0.32, h.z), 0.028)
+            D.tube('hd'+k, V(h.x, sg*0.32, h.z), h-V(0, sg*0.06, 0), 0.018, 'pad')
+            D.disk('cam'+k, V(piv.x, sg*0.32, piv.z), V(0, 1, 0), 0.07, 0.05, 'frame')
     return dict(build=build, pose=pose, dyn=dyn)
 
 # ---------------- UPPER ----------------
@@ -411,7 +411,7 @@ def _():
 
 @ex('Neutral Grip Cable Row', (-62, 12, 3.4, (0.45, 0, 0.62), 50))
 def _():
-    TOP = 0.40; P = V(0, 0, TOP+0.10); pul = V(1.12, 0, 0.62)
+    TOP = 0.40; P = V(0, 0, TOP+0.106); pul = V(1.12, 0, 0.62)
     n = V(0.94, 0, 0.34).normalized(); up = V(-0.34, 0, 0.94).normalized()
     pc = V(0.90, 0, 0.36)                                               # foot plate front-face centre
     def build():

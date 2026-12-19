@@ -1,7 +1,7 @@
 // renders poster stills for every exercise + the heat map figure: node poster.js <outdir>
 const {chromium}=require('playwright');
 (async()=>{const out=process.argv[2];
-const b=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const b=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const p=await b.newPage({viewport:{width:800,height:550},deviceScaleFactor:1.5});p.on('pageerror',e=>console.log('ERR',e.message));
 await p.goto('http://localhost:8732/index.html?ex=00');await p.addStyleTag({content:'body{background:radial-gradient(120% 90% at 50% 20%,#1c2230 0%,#10131a 55%,#0b0d12 100%)!important}#c{width:800px!important;height:550px!important}'});
 await p.waitForFunction('window.done',null,{timeout:90000});

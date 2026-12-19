@@ -30,8 +30,18 @@ def load_target(rel, w):
     return n
 
 # athletic young male
-load_target('macrodetails/universal-male-young-maxmuscle-averageweight', 0.62)
-load_target('macrodetails/universal-male-young-averagemuscle-averageweight', 0.38)
+MUSC = float(os.environ.get('LL_MUSC', 0.9)); LEAN = float(os.environ.get('LL_LEAN', 0.0))
+load_target('macrodetails/universal-male-young-maxmuscle-averageweight', MUSC*(1-LEAN))
+if LEAN: load_target('macrodetails/universal-male-young-maxmuscle-minweight', MUSC*LEAN)
+if MUSC < 1: load_target('macrodetails/universal-male-young-averagemuscle-averageweight', 1-MUSC)
+ARMK = float(os.environ.get('LL_ARMK', 0.7)); LEGK = float(os.environ.get('LL_LEGK', 0.4))
+DET = float(os.environ.get('LL_DET', 0.7))      # extra muscle shape on chest, back, arms and legs
+if DET:
+    for t_ in ('torso/torso-muscle-pectoral-incr', 'torso/torso-muscle-dorsi-incr', 'stomach/stomach-tone-incr'): load_target(t_, DET)
+    load_target('torso/torso-vshape-incr', DET*0.5)
+    for s_ in 'lr':
+        for t_ in ('arms/%s-upperarm-muscle-incr', 'arms/%s-upperarm-shoulder-muscle-incr', 'arms/%s-lowerarm-muscle-incr'): load_target(t_ % s_, DET*ARMK)
+        for t_ in ('legs/%s-upperleg-muscle-incr', 'legs/%s-lowerleg-muscle-incr'): load_target(t_ % s_, DET*LEGK)
 for r in ('caucasian', 'asian', 'african'):
     load_target(f'macrodetails/{r}-male-young', 1/3)
 
@@ -217,10 +227,131 @@ for _ in range(3):
 M = np.clip(M*1.25, 0, 1)
 M[iseye] = 0
 M *= (1-shorts)[:, None]*1.0 + shorts[:, None]*0.0 if False else 1.0   # keep masks under shorts for heat-map view
+# ---------- drawn muscle lines ----------
+# Each line is the zero level of a smooth field F over the rest-pose body, shown only where its weight Wt > 0.
+# The viewer inks |F| < a pixel or two, so lines stay crisp at any zoom. Lines that come near each other use different channels.
+LN = []
+def line(ch, F, Wt):
+    F = np.nan_to_num(np.asarray(F, float)); Wt = np.nan_to_num(Wt); dF = np.abs(F[E[:, 0]]-F[E[:, 1]])/np.maximum(np.linalg.norm(Pm[E[:, 0]]-Pm[E[:, 1]], axis=1), 1e-6)
+    g = np.zeros(len(Pm)); np.maximum.at(g, E[:, 0], dF); np.maximum.at(g, E[:, 1], dF)
+    dist = np.abs(F)/np.maximum(g, 1e-6)                       # metres from the line; the weight only lives in a thin tube around it
+    LN.append((ch, F, np.clip(Wt, 0, 1)*(1-ss(dist, 0.022, 0.036))))
+def frame(a_name, bpos, names, sg):
+    a = head[BI[a_name]]; ax = bpos-a; L = np.linalg.norm(ax); ax = ax/L
+    rel = Pm-a; t = (rel@ax)/L; r = rel-np.outer(rel@ax, ax)
+    f = np.array([1., 0, 0]); f -= (f@ax)*ax; f /= np.linalg.norm(f)
+    o = np.cross(ax, f); o = o if o[1]*sg > 0 else -o
+    return np.clip(bw(*names), 0, 1), t, np.arctan2(r@o, r@f)      # angle: 0 = front, +90 deg = outer side
+R = np.pi/180
+def near(th, th0, half): return ss(np.cos(th-th0*R), np.cos(half*R), np.cos(half*R*0.55))
+tf = torso*front; tb = torso*back; sw_ = shw
+# torso, front
+u = np.clip(ay/(sw_*0.9), 0, 1)
+line(0, y, tf*band(h, 0.14, 0.86, 0.04))                                                                     # sternum and midline of the abs
+line(1, h-(0.645-0.03*np.sin(np.pi*u)+0.21*u**3), tf*band(ay, 0.015, sw_*0.84, 0.012)*band(h, 0.55, 0.90, 0.03))   # lower edge of the pecs
+for hi in (0.50, 0.385, 0.27):
+    line(3, h-(hi-0.25*ay), tf*band(h, hi-0.05, hi+0.04, 0.012)*band(ay, 0.012, 0.064, 0.008))               # abs: three cross lines
+line(2, ay-(0.068+0.016*np.sin(np.pi*np.clip((h-0.13)/0.47, 0, 1))), tf*band(h, 0.13, 0.60, 0.03))           # outer edge of the abs
+line(0, h-(0.985+0.06*ay/sw_), tf*band(ay, 0.03, sw_*0.78, 0.02)*band(h, 0.93, 1.1, 0.02))                   # collar bone
+line(2, ay-(sw_*0.80+0.22*(h-0.86)), tf*band(h, 0.74, 0.95, 0.03))                                           # groove between pec and shoulder
+line(0, h-(0.115+1.15*(ay-0.062)), tf*band(ay, 0.075, 0.150, 0.012)*band(h, 0.10, 0.26, 0.02))               # hip line running down to the groin
+# torso, back
+line(0, y, tb*band(h, 0.06, 0.93, 0.04))                                                                     # spine
+line(1, h-(0.50+0.46*ay/(sw_*0.8)), tb*band(ay, 0.012, sw_*0.72, 0.012)*band(h, 0.45, 1.0, 0.03))            # lower edge of the traps
+line(2, h-(0.24+0.34*(ay/(sw_*0.95))**0.8), tb*band(ay, 0.035, sw_*0.92, 0.015)*band(h, 0.2, 0.66, 0.03))    # lower edge of the lats
+line(3, ay-0.045, tb*band(h, 0.07, 0.34, 0.03))                                                              # spinal erectors
+line(3, h-(0.90-0.10*ay/sw_), tb*band(ay, sw_*0.42, sw_*0.92, 0.015)*band(h, 0.76, 1.0, 0.02))               # shoulder blade / rear delt edge
+for s_, sg in (('L', 1), ('R', -1)):
+    elbow = head[BI[f'lowerarm01.{s_}']]; wrist = head[BI[f'wrist.{s_}']]; knee = head[BI[f'lowerleg01.{s_}']]; ankle = head[BI[f'foot.{s_}']]
+    side = (sg*y > 0)
+    # upper arm
+    w, t, th = frame(f'upperarm01.{s_}', elbow, [f'upperarm01.{s_}', f'upperarm02.{s_}', f'shoulder01.{s_}'], sg)
+    w = w*side
+    line(0, t-(0.47-0.20*np.abs(np.sin((th-80*R)/2))**1.2), w*near(th, 80, 80)*band(t, 0.15, 0.6, 0.04))           # deltoid edge, V on the outer arm
+    line(1, np.sin(th-(80+12*np.sin(np.pi*t))*R), w*near(th, 85, 45)*band(t, 0.52, 0.93, 0.04))                    # biceps / triceps split, outer
+    line(1, np.sin(th+(95+10*np.sin(np.pi*t))*R), w*near(th, -100, 45)*band(t, 0.32, 0.90, 0.04))                  # biceps / triceps split, inner
+    line(2, t-(0.60+0.16*np.abs(np.sin(th-180*R))), w*near(th, 180, 42)*band(t, 0.5, 0.86, 0.03))                  # triceps horseshoe
+    line(3, t-(0.90-0.05*np.cos(th)), w*near(th, 0, 50)*band(t, 0.78, 1.0, 0.03))                                  # lower end of the biceps
+    # forearm
+    w, t, th = frame(f'lowerarm01.{s_}', wrist, [f'lowerarm01.{s_}', f'lowerarm02.{s_}'], sg); w = w*side
+    line(0, np.sin(th-(55-25*t)*R), w*near(th, 45, 45)*band(t, 0.04, 0.60, 0.05))                                  # brachioradialis
+    line(1, np.sin(th+(110-20*t)*R), w*near(th, -100, 45)*band(t, 0.08, 0.66, 0.05))                               # flexors
+    # thigh
+    w, t, th = frame(f'upperleg01.{s_}', knee, [f'upperleg01.{s_}', f'upperleg02.{s_}'], sg); w = w*side
+    line(0, np.sin(th-(44-30*np.clip(t, 0, 1)**1.5)*R), w*near(th, 30, 42)*band(t, 0.46, 0.84, 0.07))                             # rectus femoris / outer quad
+    line(1, np.sin(th+(42-30*np.clip(t, 0, 1)**1.5)*R), w*near(th, -28, 42)*band(t, 0.54, 0.82, 0.06))                            # rectus femoris / inner quad
+    line(2, t-(0.90-0.085*np.cos(th+55*R)), w*near(th, -20, 75)*band(t, 0.74, 1.0, 0.02))                          # teardrop and top of the knee
+    line(3, np.sin(th-(100+10*np.sin(np.pi*t))*R), w*near(th, 105, 40)*band(t, 0.50, 0.88, 0.08))                  # outer thigh
+    line(0, np.sin(th-(178+8*np.sin(np.pi*t))*R), w*near(th, 178, 40)*band(t, 0.46, 0.84, 0.08))                                       # hamstring split
+    # lower leg
+    w, t, th = frame(f'lowerleg01.{s_}', ankle, [f'lowerleg01.{s_}', f'lowerleg02.{s_}'], sg); w = w*side
+    line(3, t-(0.075+0.03*np.cos(th)), w*near(th, 0, 55)*band(t, 0.0, 0.15, 0.02))                                 # under the knee cap
+    line(0, np.sin(th+(18+10*np.sin(np.pi*t))*R), w*near(th, -22, 40)*band(t, 0.24, 0.66, 0.09))                   # shin
+    line(1, np.sin(th-180*R), w*near(th, 180, 40)*band(t, 0.08, 0.42, 0.04))                                       # split between the calf heads
+    line(2, t-(0.50-0.07*np.cos(2*(th-180*R))), w*near(th, 180, 80)*band(t, 0.36, 0.62, 0.02))                     # lower edge of the calf
+    line(3, np.sin(th-95*R), w*near(th, 95, 35)*band(t, 0.20, 0.58, 0.08))                                         # outer calf
+NCH = 4; lines = np.zeros((len(Pm), NCH*2)); bestw = np.zeros((len(Pm), NCH)); second = np.zeros((len(Pm), NCH)); lid = -np.ones((len(Pm), NCH), int)
+for k, (ch, F, Wt) in enumerate(LN):
+    Wt = Wt*(~iseye); better = Wt > bestw[:, ch]
+    second[:, ch] = np.where(better, bestw[:, ch], np.maximum(second[:, ch], Wt)); lid[better, ch] = k; bestw[:, ch] = np.maximum(bestw[:, ch], Wt)
+FS = np.stack([F for _, F, _ in LN], 1)
+for ch in range(NCH):
+    # vertices just outside a line's tube must carry that same line's field, or the surface between them shows false ink
+    for _ in range(4):
+        cur = lid[:, ch]; wn = np.where(cur >= 0, bestw[:, ch]+1e-3, 0.0); src = cur.copy(); bw_ = np.zeros(len(Pm))
+        for a_, b_ in ((E[:, 0], E[:, 1]), (E[:, 1], E[:, 0])):
+            take = (cur[a_] < 0) & (wn[b_] > bw_[a_]); idx = a_[take]; o = np.argsort(wn[b_[take]])
+            src[idx[o]] = cur[b_[take]][o]; np.maximum.at(bw_, idx, wn[b_[take]])
+        lid[:, ch] = src
+    has = lid[:, ch] >= 0
+    lines[has, ch*2] = FS[np.where(has)[0], lid[has, ch]]
+    lines[:, ch*2+1] = bestw[:, ch]-second[:, ch]      # where two lines of a channel meet, both fade out instead of glitching
+print('lines', len(LN), 'verts with ink weight per channel', (bestw > 0.3).sum(0))
 print('mask coverage', {m: int((M[:, i] > 0.5).sum()) for m, i in MI.items()})
 
 np.savez(f'{OUT}/char.npz', P=Pm, N=N, tris=tris, W=Wm, idx4=idx4, w4=w4, head=head, tail=tail, parent=np.array(parent), M=M, shorts=shorts, iseye=iseye)
 json.dump({'bones': KEEP, 'muscles': MUS}, open(f'{OUT}/char_names.json', 'w'))
+
+# ---------- hair: messy middle part, built from tapered tufts that follow the scalp ----------
+rng = np.random.default_rng(7)
+HV = Pm[(Wm[:, BI['head']] > 0.5) & ~iseye]; HC = np.array([0.058, 0.0, 1.645]); HD = HV-HC; HR = np.linalg.norm(HD, axis=1); HD = HD/HR[:, None]
+def sdir(th, ph): th = np.radians(th); ph = np.radians(ph); return np.array([np.sin(th)*np.cos(ph), np.sin(th)*np.sin(ph), np.cos(th)])   # th from straight up, ph 0 = front, 90 = left
+def scalp(d):
+    c = HD @ d; m = c > np.cos(np.radians(11)); return HR[m].max() if m.any() else HR[np.argmax(c)]
+def hairline(ph):                    # how far down from the top the hair reaches, by direction
+    c = np.cos(np.radians(ph)); return 61+26*(1-c)/2*2*(c > 0)+(26+15*(-c))*(c <= 0) if False else (61+26*(1-c) if c > 0 else 87+20*(-c))
+hv = []; hf = []
+# One shell split into locks that all run out from the crown. Each lock bulges in the middle and meets its neighbour
+# in a groove, which the ink pass draws as a strand line. Each lock ends in a point, so the hem is jagged.
+def slerp(d0, d1, t):
+    om = np.arccos(np.clip(d0 @ d1, -1, 1)); return d0 if om < 1e-6 else (np.sin((1-t)*om)*d0+np.sin(t*om)*d1)/np.sin(om)
+def root(ph):                         # every lock starts on the part, a line over the top of the head
+    c = np.cos(np.radians(ph)); return sdir(44*c, 0) if c > 0 else sdir(-26*c, 180)
+def tipdir(ph, L):                    # at the front the tips swing out to the sides, so the forehead stays open
+    a = abs((ph+180) % 360-180); sg = 1 if 0 < ph % 360 < 180 else -1; return sdir(L, sg*(26+a*(180-26)/180))
+NT, NU = 16, 11
+for layer in range(3):
+    for half in (0, 180):
+        bounds = [0.0]
+        while bounds[-1] < 180-14: bounds.append(bounds[-1]+rng.uniform(*[(12, 20), (9, 16), (6, 11)][layer]))
+        bounds[-1] = 180.0
+        for k in range(len(bounds)-1):
+            p0, p1 = half+bounds[k], half+bounds[k+1]; pc = (p0+p1)/2; c = np.cos(np.radians(pc)); front = max(c, 0)**1.2
+            Lc = (hairline(26+abs((pc+180) % 360-180)*154/180)+21*front-3*max(-c, 0)+rng.uniform(-4, 6))*(1-[0, 0.16, 0.34][layer]*rng.uniform(0.5, 1.3)); spike = 9+6*front+rng.uniform(-3, 5); nar = [0.45, 0.88, 0.94][layer]
+            vol = 0.016+0.008*front+0.007*layer+rng.uniform(-0.003, 0.004); flick = 0.004+0.010*front+rng.uniform(0, 0.007)+0.004*layer; tw = rng.uniform(-9, 9)*(1+0.6*layer); skew = rng.uniform(-0.5, 0.5)
+            base = len(hv)
+            for j in range(NU):
+                u = -1+2*j/(NU-1); bulge = np.sqrt(max(1-u*u, 0)); ph = p0+(p1-p0)*(u+1)/2; L = Lc-spike*(abs(u-skew)/(1+abs(skew)))**1.7-(14 if layer == 0 else 6)*max(0, 1-abs((ph+180) % 360-180)/38)
+                d0 = root(ph); d1 = tipdir(ph+tw, L); d1c = tipdir(p0+(p1-p0)*(skew+1)/2+tw, L)
+                for i in range(NT+1):
+                    t = i/NT; g = np.clip((t-0.10)/0.35, 0, 1); d = slerp(d0, slerp(d1, d1c, nar*t**2.2), t); d = d/np.linalg.norm(d)   # the lock narrows to a point
+                    lift = (0.007+vol*np.sin(np.pi*min(t*1.1, 1))**0.8)*(1-g+g*(0.40+0.60*bulge))+flick*t**3*bulge+0.0045*layer
+                    hv.append(HC+d*(scalp(d)+0.004+lift))
+            for j in range(NU-1):
+                for i in range(NT):
+                    a0 = base+j*(NT+1)+i; b0 = a0+NT+1; hf.extend([[a0, a0+1, b0+1], [a0, b0+1, b0]])
+hairP = np.array(hv); hairF = np.array(hf)
+print('hair', len(hairP), 'verts', len(hairF), 'tris')
 
 # ---------- web export ----------
 buf = bytearray(); views = {}
@@ -229,7 +360,7 @@ def put(name, arr):
     b = arr.tobytes(); views[name] = [len(buf), len(b), str(arr.dtype), list(arr.shape)]; buf.extend(b)
 put('pos', Pm[:, [1, 2, 0]].astype('<f4')); put('idx', tris.astype('<u2' if len(Pm) < 65536 else '<u4'))
 put('skinIndex', idx4.astype('<u1')); put('skinWeight', np.round(w4*255).astype('<u1'))
-put('muscle', np.round(M*255).astype('<u1')); put('shorts', np.round(shorts*255).astype('<u1')); put('eye', iseye.astype('<u1'))
+put('muscle', np.round(M*255).astype('<u1')); put('shorts', np.round(shorts*255).astype('<u1')); put('eye', iseye.astype('<u1')); put('lines', lines.astype('<f4')); put('hairPos', hairP[:, [1, 2, 0]].astype('<f4')); put('hairIdx', hairF.astype('<u2'))
 open(f'{OUT}/char.bin', 'wb').write(buf)
 json.dump({'bones': KEEP, 'parent': parent, 'head': np.round(head[:, [1, 2, 0]], 5).tolist(), 'muscles': MUS, 'views': views}, open(f'{OUT}/char.json', 'w'))
 print('char.bin', len(buf)//1024, 'KB')
